@@ -7,7 +7,13 @@ import {
     logout,
     adminDashboard
 } from '../controllers/auth.js';
-import { requirePageRole } from '../middleware/auth.js';
+
+import {
+    requireApiLogin,
+    requireApiRole,
+    requirePageLogin,
+    requirePageRole
+ } from '../middleware/auth.js';
 
 const router = Router();
 
@@ -22,5 +28,12 @@ router.post('/logout', logout);
 
 // Admin Dashboard – requires signed-in admin
 router.get('/admin', requirePageRole('admin'), adminDashboard);
+
+// Page routes: render EJS or redirect to the login page
+router.get('/account', requirePageLogin, registerPage);
+
+// API routes: send JSON errors that fetch() can inspect
+router.get('/orders/me', requireApiLogin, adminDashboard);
+router.delete('/projects/:id', requireApiRole('admin'), adminDashboard);
 
 export default router;
