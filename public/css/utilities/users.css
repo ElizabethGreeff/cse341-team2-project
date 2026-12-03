@@ -1,0 +1,150 @@
+.users-admin {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-lg, 1.5rem);
+    padding-block: var(--space-xl, 2rem);
+}
+
+.users-admin-header h1 {
+    margin: 0 0 0.5rem 0;
+}
+
+.users-admin-subtitle {
+    margin: 0;
+    color: var(--clr-text-secondary, #555);
+}
+
+.users-status {
+    padding: 0.75rem 1rem;
+    border-radius: var(--radius-md, 8px);
+    font-size: 0.95rem;
+}
+
+.users-status-success {
+    background-color: #d1e7dd;
+    color: #0f5132;
+}
+
+.users-status-error {
+    background-color: #f8d7da;
+    color: #842029;
+}
+
+.users-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+    gap: var(--space-md, 1rem);
+}
+
+.user-card {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 1.25rem;
+    background-color: var(--clr-surface, #fff);
+    border: 1px solid var(--clr-border, #ddd);
+    border-radius: var(--radius-lg, 10px);
+}
+
+.user-card-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    margin-bottom: 0.75rem;
+}
+
+.user-display-name {
+    margin: 0;
+    font-size: 1.15rem;
+}
+
+.user-role-badge {
+    display: inline-block;
+    padding: 0.2rem 0.6rem;
+    border-radius: 999px;
+    font-size: 0.75rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    background-color: #e9ecef;
+    color: #343a40;
+}
+
+.user-role-badge.role-admin {
+    background-color: #cfe2ff;
+    color: #084298;
+}
+
+.user-details {
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+}
+
+.user-detail-row {
+    display: flex;
+    gap: 0.5rem;
+    font-size: 0.9rem;
+}
+
+.user-detail-row dt {
+    font-weight: 600;
+    min-width: 85px;
+}
+
+.user-detail-row dd {
+    margin: 0;
+    word-break: break-word;
+}
+
+.user-edit-grid {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+}
+
+.user-edit-field {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    font-size: 0.9rem;
+    font-weight: 600;
+}
+
+.user-edit-field input,
+.user-edit-field select {
+    padding: 0.5rem;
+    border: 1px solid var(--clr-border, #ccc);
+    border-radius: 6px;
+    font-weight: 400;
+}
+
+.user-card-actions {
+    display: flex;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+}
+
+.btn-danger {
+    background-color: #b02a37;
+    color: #fff;
+    border: none;
+    padding: 0.5rem 0.9rem;
+    border-radius: 6px;
+    cursor: pointer;
+}
+
+.btn-danger:hover {
+    background-color: #8f222d;
+}
+
+.admin-links ul {
+    list-style: none;
+    padding: 0;
+    margin: 1rem 0 0 0;
+    display: flex;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+}
