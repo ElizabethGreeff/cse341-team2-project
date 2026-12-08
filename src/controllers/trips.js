@@ -3,6 +3,100 @@ import {
     getTripById as findTripById,
 } from "../models/trips.js";
 
+const sortFields = ["name", "region", "bestSeason", "distance", "id"];
+const queryFields = ["page", "limit", "sortBy", "sortOrder"];
+
+function validateListQuery(query) {
+    const values = {
+        page: 1,
+        limit: 10,
+        sortBy: "name",
+        sortOrder: "asc",
+    };
+    const errors = [];
+
+    for (const field of queryFields) {
+        const value = query[field];
+        if (value === undefined) {
+            continue;
+        }
+
+        if (Array.isArray(value)) {
+            errors.push({
+                field,
+                message: `${field} must be provided only once.`,
+            });
+            continue;
+        }
+
+        if (field === "page" || field === "limit") {
+            if (!/^\d+$/.test(value) || value.trim() !== value) {
+                errors.push({
+                    field,
+                    message: field === "page"
+                        ? "page must be a positive integer."
+                        : "limit must be a number between 1 and 20.",
+                });
+                continue;
+            }
+
+            const number = Number(value);
+            const isValidPage = field === "page" &&
+                Number.isSafeInteger(number) &&
+                number > 0;
+            const isValidLimit = field === "limit" &&
+                Number.isInteger(number) &&
+                number >= 1 &&
+                number <= 20;
+
+            if (!isValidPage && !isValidLimit) {
+                errors.push({
+                    field,
+                    message: field === "page"
+                        ? "page must be a positive integer."
+                        : "limit must be a number between 1 and 20.",
+                });
+                continue;
+            }
+
+            values[field] = number;
+            continue;
+        }
+
+        if (field === "sortBy" && !sortFields.includes(value)) {
+            errors.push({
+                field,
+                message: "sortBy must be one of name, region, bestSeason, distance, or id.",
+            });
+            continue;
+        }
+
+        if (field === "sortOrder" && value !== "asc" && value !== "desc") {
+            errors.push({
+                field,
+                message: "sortOrder must be asc or desc.",
+            });
+            continue;
+        }
+
+        values[field] = value;
+    }
+
+    if (!Number.isSafeInteger((values.page - 1) * values.limit) &&
+        !errors.some((error) => error.field === "page")) {
+        errors.push({
+            field: "page",
+            message: "page must be a positive integer.",
+        });
+    }
+
+    errors.sort(
+        (left, right) => queryFields.indexOf(left.field) - queryFields.indexOf(right.field)
+    );
+
+    return { values, errors };
+}
+
 export async function getTripById(req, res) {
     try {
         const trip = await findTripById(req.params.id);
@@ -24,9 +118,32 @@ export async function getTripById(req, res) {
 }
 
 export async function getAllTrips(req, res) {
+    const { values, errors } = validateListQuery(req.query);
+    if (errors.length > 0) {
+        return res.status(400).json({ errors });
+    }
+
     try {
-        const trips = await findAllTrips();
-        return res.status(200).json(trips);
+        const { data, totalItems } = await findAllTrips(values);
+        const totalPages = Math.ceil(totalItems / values.limit);
+
+        return res.status(200).json({
+            data,
+            pagination: {
+                page: values.page,
+                limit: values.limit,
+                totalItems,
+                totalPages,
+                hasNextPage: values.page < totalPages,
+                hasPreviousPage: values.page > 1,
+            },
+            metadata: {
+                sort: {
+                    by: values.sortBy,
+                    order: values.sortOrder,
+                },
+            },
+        });
     } catch (error) {
         console.error("Error fetching trips:", error);
 

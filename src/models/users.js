@@ -23,7 +23,7 @@ export async function createUser(displayName, username, email, password) {
         username,
         email,
         passwordHash,
-        role: customerRole._id
+        'role': customerRole._id
     });
 
     return user._id.toString();
