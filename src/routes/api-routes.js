@@ -118,8 +118,38 @@ const router = Router();
  *         metadata:
  *           type: object
  *           required:
+ *             - filters
+ *             - availableFilters
  *             - sort
  *           properties:
+ *             filters:
+ *               type: object
+ *               properties:
+ *                 region:
+ *                   type: string
+ *                   example: central
+ *                 season:
+ *                   type: string
+ *                   example: autumn
+ *                 q:
+ *                   type: string
+ *                   example: alpine
+ *             availableFilters:
+ *               type: object
+ *               required:
+ *                 - regions
+ *                 - seasons
+ *               properties:
+ *                 regions:
+ *                   type: array
+ *                   items:
+ *                     type: string
+ *                   example: [central, hokkaido, kansai, northern]
+ *                 seasons:
+ *                   type: array
+ *                   items:
+ *                     type: string
+ *                   example: [autumn, spring, summer, winter]
  *             sort:
  *               type: object
  *               required:
@@ -149,7 +179,7 @@ const router = Router();
  *             properties:
  *               field:
  *                 type: string
- *                 enum: [page, limit, sortBy, sortOrder]
+ *                 enum: [page, limit, region, season, q, sortBy, sortOrder]
  *               message:
  *                 type: string
  */
@@ -160,7 +190,7 @@ const router = Router();
  *     tags:
  *       - Trips
  *     summary: Get a paginated, sorted list of trips
- *     description: Returns a page of trips. String fields are sorted case-insensitively; ties are broken by trip ID ascending unless sorting by ID.
+ *     description: Returns a page of trips matching optional region, season, and literal name/description search filters. Filter choices are case-insensitive; string sorting is also case-insensitive, with trip ID ascending as the tie-breaker unless sorting by ID.
  *     parameters:
  *       - in: query
  *         name: page
@@ -182,6 +212,30 @@ const router = Router();
  *           default: 10
  *         example: 10
  *       - in: query
+ *         name: region
+ *         required: false
+ *         description: Trimmed, case-insensitive exact match against an available trip region. Blank values are ignored.
+ *         schema:
+ *           type: string
+ *           maxLength: 50
+ *         example: central
+ *       - in: query
+ *         name: season
+ *         required: false
+ *         description: Trimmed, case-insensitive exact match against an available trip season. Blank values are ignored.
+ *         schema:
+ *           type: string
+ *           maxLength: 30
+ *         example: autumn
+ *       - in: query
+ *         name: q
+ *         required: false
+ *         description: Trimmed, case-insensitive literal substring search against trip names or descriptions. Blank values are ignored.
+ *         schema:
+ *           type: string
+ *           maxLength: 100
+ *         example: alpine
+ *       - in: query
  *         name: sortBy
  *         required: false
  *         description: Field used to sort results.
@@ -201,7 +255,7 @@ const router = Router();
  *         example: desc
  *     responses:
  *       200:
- *         description: Trips returned successfully, including when the page or collection is empty.
+ *         description: Trips returned successfully, including empty results. Pagination totals count only filtered/search-matching trips; available filter values are from the full collection.
  *         content:
  *           application/json:
  *             schema:
@@ -219,6 +273,10 @@ const router = Router();
  *                     hasNextPage: false
  *                     hasPreviousPage: false
  *                   metadata:
+ *                     filters: {}
+ *                     availableFilters:
+ *                       regions: []
+ *                       seasons: []
  *                     sort:
  *                       by: name
  *                       order: asc
@@ -253,6 +311,24 @@ const router = Router();
  *                   errors:
  *                     - field: sortOrder
  *                       message: sortOrder must be asc or desc.
+ *               invalidRegion:
+ *                 summary: Region is not available
+ *                 value:
+ *                   errors:
+ *                     - field: region
+ *                       message: region must match an available trip region.
+ *               invalidSeason:
+ *                 summary: Season is not available
+ *                 value:
+ *                   errors:
+ *                     - field: season
+ *                       message: season must match an available trip season.
+ *               invalidSearch:
+ *                 summary: Search term is too long
+ *                 value:
+ *                   errors:
+ *                     - field: q
+ *                       message: q must be at most 100 characters.
  *               repeatedParameter:
  *                 summary: A parameter was repeated
  *                 value:

@@ -42,6 +42,11 @@ describe("Trips API", () => {
             hasNextPage: false,
             hasPreviousPage: false,
         });
+        expect(response.body.metadata.availableFilters).toEqual({
+            regions: ["central", "hokkaido", "kansai", "northern"],
+            seasons: ["autumn", "spring", "summer", "winter"],
+        });
+        expect(response.body.metadata.filters).toEqual({});
         expect(response.body.metadata.sort).toEqual({ by: "name", order: "asc" });
     });
 
@@ -88,6 +93,9 @@ describe("Trips API", () => {
         const secondPage = await request(app).get("/api/trips?page=2&limit=10");
         const singleItemPage = await request(app).get("/api/trips?limit=1");
         const maximumPage = await request(app).get("/api/trips?limit=20");
+        const filteredSecondPage = await request(app).get(
+            "/api/trips?region=central&season=AUTUMN&q=TEST&page=2&limit=10&sortBy=distance&sortOrder=desc"
+        );
 
         expect(firstPage.status).toBe(200);
         expect(firstPage.body.data).toHaveLength(10);
@@ -121,6 +129,25 @@ describe("Trips API", () => {
         expect(singleItemPage.body.pagination.limit).toBe(1);
         expect(maximumPage.body.data).toHaveLength(20);
         expect(maximumPage.body.pagination.limit).toBe(20);
+        expect(filteredSecondPage.status).toBe(200);
+        expect(filteredSecondPage.body.data).toHaveLength(10);
+        expect(filteredSecondPage.body.pagination).toMatchObject({
+            page: 2,
+            limit: 10,
+            totalItems: 23,
+            totalPages: 3,
+            hasNextPage: true,
+            hasPreviousPage: true,
+        });
+        expect(filteredSecondPage.body.metadata.filters).toEqual({
+            region: "central",
+            season: "autumn",
+            q: "TEST",
+        });
+        expect(filteredSecondPage.body.metadata.sort).toEqual({
+            by: "distance",
+            order: "desc",
+        });
     });
 
     test("GET /api/trips validates pagination and sorting query parameters", async () => {
@@ -196,6 +223,150 @@ describe("Trips API", () => {
             hasNextPage: false,
             hasPreviousPage: true,
         });
+    });
+
+    test("GET /api/trips filters by canonical region and season and searches both text fields", async () => {
+        const byRegion = await request(app).get("/api/trips?region=%20CENTRAL%20");
+        const bySeason = await request(app).get("/api/trips?season=AUTUMN");
+        const combined = await request(app).get(
+            "/api/trips?region=central&season=AUTUMN&q=alpine&page=1&sortBy=distance"
+        );
+        const descriptionMatch = await request(app).get(
+            "/api/trips?q=NORTHERN%20ALPS"
+        );
+
+        expect(byRegion.status).toBe(200);
+        expect(byRegion.body.data).toHaveLength(2);
+        expect(byRegion.body.metadata.filters).toEqual({ region: "central" });
+        expect(bySeason.status).toBe(200);
+        expect(bySeason.body.data).toHaveLength(3);
+        expect(bySeason.body.metadata.filters).toEqual({ season: "autumn" });
+        expect(combined.status).toBe(200);
+        expect(combined.body.data.map(({ id }) => id)).toEqual(["alpine-panorama"]);
+        expect(combined.body.pagination).toMatchObject({
+            totalItems: 1,
+            totalPages: 1,
+        });
+        expect(combined.body.metadata.filters).toEqual({
+            region: "central",
+            season: "autumn",
+            q: "alpine",
+        });
+        expect(combined.body.metadata.sort).toEqual({
+            by: "distance",
+            order: "asc",
+        });
+        expect(combined.body.metadata.availableFilters.regions).toHaveLength(4);
+        expect(descriptionMatch.status).toBe(200);
+        expect(descriptionMatch.body.data.map(({ id }) => id)).toEqual([
+            "gorge-explorer",
+        ]);
+    });
+
+    test("GET /api/trips returns empty results for valid unmatched filters and literal searches", async () => {
+        const incompatibleFilters = await request(app)
+            .get("/api/trips?region=central&season=spring");
+        const unmatchedSearch = await request(app).get("/api/trips?q=not-a-trip");
+        const literalRegexCharacters = await request(app).get("/api/trips?q=%2E%2A");
+        const whitespaceFilters = await request(app)
+            .get("/api/trips?region=%20%20&season=%20&q=%20");
+
+        for (const response of [
+            incompatibleFilters,
+            unmatchedSearch,
+            literalRegexCharacters,
+            whitespaceFilters,
+        ]) {
+            expect(response.status).toBe(200);
+            expect(response.body.data).toEqual([]);
+            expect(response.body.pagination).toMatchObject({
+                totalItems: 0,
+                totalPages: 0,
+                hasNextPage: false,
+                hasPreviousPage: false,
+            });
+        }
+        expect(incompatibleFilters.body.metadata.filters).toEqual({
+            region: "central",
+            season: "spring",
+        });
+        expect(whitespaceFilters.status).toBe(200);
+        expect(whitespaceFilters.body.data).toHaveLength(6);
+        expect(whitespaceFilters.body.metadata.filters).toEqual({});
+    });
+
+    test("GET /api/trips rejects unknown, repeated, and overlong filter/search values", async () => {
+        const invalidCases = [
+            [
+                "/api/trips?region=unknown",
+                "region",
+                "region must match an available trip region.",
+            ],
+            [
+                "/api/trips?season=unknown",
+                "season",
+                "season must match an available trip season.",
+            ],
+            [
+                `/api/trips?q=${"x".repeat(101)}`,
+                "q",
+                "q must be at most 100 characters.",
+            ],
+            [
+                `/api/trips?region=${"x".repeat(51)}`,
+                "region",
+                "region must match an available trip region.",
+            ],
+            [
+                `/api/trips?season=${"x".repeat(31)}`,
+                "season",
+                "season must match an available trip season.",
+            ],
+            [
+                "/api/trips?region=central&region=northern",
+                "region",
+                "region must be provided only once.",
+            ],
+        ];
+
+        for (const [url, field, message] of invalidCases) {
+            const response = await request(app).get(url);
+            expect(response.status).toBe(400);
+            expect(response.body).toEqual({
+                errors: [{ field, message }],
+            });
+            expect(response.body).not.toHaveProperty("data");
+            expect(response.body).not.toHaveProperty("pagination");
+            expect(response.body).not.toHaveProperty("metadata");
+        }
+
+        const multipleErrors = await request(app).get(
+            `/api/trips?q=${"x".repeat(101)}&sortBy=unknown&season=unknown&region=unknown`
+        );
+        expect(multipleErrors.status).toBe(400);
+        expect(multipleErrors.body.errors.map(({ field }) => field)).toEqual([
+            "region",
+            "season",
+            "q",
+            "sortBy",
+        ]);
+
+        const unicodeBoundary = await request(app)
+            .get("/api/trips")
+            .query({ q: "😀".repeat(100) });
+        expect(unicodeBoundary.status).toBe(200);
+        expect(unicodeBoundary.body.metadata.filters.q).toBe("😀".repeat(100));
+
+        const overlongUnicode = await request(app)
+            .get("/api/trips")
+            .query({ q: "😀".repeat(101) });
+        expect(overlongUnicode.status).toBe(400);
+        expect(overlongUnicode.body.errors).toEqual([
+            {
+                field: "q",
+                message: "q must be at most 100 characters.",
+            },
+        ]);
     });
 
     test("GET /api/trips/:id returns one trip or a not-found error", async () => {
@@ -289,6 +460,9 @@ describe("Trip-related routes", () => {
         expect(listResponse.text).toContain('id="trips-previous"');
         expect(listResponse.text).toContain('id="trips-next"');
         expect(listResponse.text).toContain('id="trip-sort-by"');
+        expect(listResponse.text).toContain('id="trip-search"');
+        expect(listResponse.text).toContain('id="trips-result-count"');
+        expect(listResponse.text).toContain('id="trips-active-filters"');
         expect(listResponse.text).not.toContain("Alpine Panorama Express");
         expect(detailsResponse.status).toBe(200);
         expect(detailsResponse.text).toContain("Alpine Panorama Express");

@@ -1,10 +1,11 @@
 import {
     getAllTrips as findAllTrips,
+    getTripFilterOptions as findTripFilterOptions,
     getTripById as findTripById,
 } from "../models/trips.js";
 
 const sortFields = ["name", "region", "bestSeason", "distance", "id"];
-const queryFields = ["page", "limit", "sortBy", "sortOrder"];
+const queryFields = ["page", "limit", "region", "season", "q", "sortBy", "sortOrder"];
 
 function validateListQuery(query) {
     const values = {
@@ -21,7 +22,7 @@ function validateListQuery(query) {
             continue;
         }
 
-        if (Array.isArray(value)) {
+        if (Array.isArray(value) || typeof value !== "string") {
             errors.push({
                 field,
                 message: `${field} must be provided only once.`,
@@ -60,6 +61,28 @@ function validateListQuery(query) {
             }
 
             values[field] = number;
+            continue;
+        }
+
+        if (field === "region" || field === "season" || field === "q") {
+            const normalized = value.trim();
+            if (!normalized) {
+                continue;
+            }
+
+            const length = Array.from(normalized).length;
+            const maxLength = field === "region" ? 50 : field === "season" ? 30 : 100;
+            if (length > maxLength) {
+                const message = field === "q"
+                    ? "q must be at most 100 characters."
+                    : field === "region"
+                        ? "region must match an available trip region."
+                        : "season must match an available trip season.";
+                errors.push({ field, message });
+                continue;
+            }
+
+            values[field] = normalized;
             continue;
         }
 
@@ -119,11 +142,49 @@ export async function getTripById(req, res) {
 
 export async function getAllTrips(req, res) {
     const { values, errors } = validateListQuery(req.query);
-    if (errors.length > 0) {
-        return res.status(400).json({ errors });
-    }
 
     try {
+        const availableFilters = await findTripFilterOptions();
+        const filters = {};
+
+        for (const field of ["region", "season"]) {
+            if (!values[field] || errors.some((error) => error.field === field)) {
+                continue;
+            }
+
+            const options = field === "region"
+                ? availableFilters.regions
+                : availableFilters.seasons;
+            const canonicalValue = options.find(
+                (option) => option.toLowerCase() === values[field].toLowerCase()
+            );
+
+            if (!canonicalValue) {
+                errors.push({
+                    field,
+                    message: field === "region"
+                        ? "region must match an available trip region."
+                        : "season must match an available trip season.",
+                });
+                continue;
+            }
+
+            values[field] = canonicalValue;
+            filters[field] = canonicalValue;
+        }
+
+        if (values.q) {
+            filters.q = values.q;
+        }
+
+        if (errors.length > 0) {
+            errors.sort(
+                (left, right) =>
+                    queryFields.indexOf(left.field) - queryFields.indexOf(right.field)
+            );
+            return res.status(400).json({ errors });
+        }
+
         const { data, totalItems } = await findAllTrips(values);
         const totalPages = Math.ceil(totalItems / values.limit);
 
@@ -138,6 +199,8 @@ export async function getAllTrips(req, res) {
                 hasPreviousPage: values.page > 1,
             },
             metadata: {
+                filters,
+                availableFilters,
                 sort: {
                     by: values.sortBy,
                     order: values.sortOrder,
