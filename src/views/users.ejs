@@ -1,0 +1,280 @@
+<%- include('./partials/header') %>
+
+<section class="users-admin content" id="users-admin" data-current-user-id="<%= user.id %>" data-current-user-role="<%= user.role %>">
+    <header class="users-admin-header">
+        <h1><%= user.role === 'admin' ? 'User Management' : 'My Account' %></h1>
+        <p class="users-admin-subtitle">
+            <% if (user.role === 'admin') { %>
+                Manage all registered users in the system. Changes are saved through the API without reloading the page.
+            <% } else { %>
+                View, update, or delete your account information.
+            <% } %>
+        </p>
+    </header>
+
+    <div id="users-status" class="users-status" role="status" aria-live="polite" hidden></div>
+    <div id="users-loading" class="users-loading">Loading users...</div>
+    <div id="users-empty" class="users-empty" hidden>No users found.</div>
+
+    <div id="users-list" class="users-list" aria-live="polite"></div>
+
+    <template id="user-card-template">
+        <article class="user-card" data-user-id="">
+            <div class="user-card-body">
+                <div class="user-card-heading">
+                    <h2 class="user-display-name" data-field="displayName"></h2>
+                    <span class="user-role-badge" data-field="role"></span>
+                </div>
+                <dl class="user-details">
+                    <div class="user-detail-row">
+                        <dt>Username</dt>
+                        <dd data-field="username"></dd>
+                    </div>
+                    <div class="user-detail-row">
+                        <dt>Email</dt>
+                        <dd data-field="email"></dd>
+                    </div>
+                </dl>
+            </div>
+            <div class="user-card-actions">
+                <button type="button" class="btn btn-secondary" data-action="edit">Edit</button>
+                <button type="button" class="btn btn-danger" data-action="delete">Delete</button>
+            </div>
+        </article>
+    </template>
+
+    <template id="user-edit-template">
+        <form class="user-card user-edit-form" data-user-id="">
+            <div class="user-edit-grid">
+                <label class="user-edit-field">
+                    <span>Display Name</span>
+                    <input type="text" name="displayName" required>
+                </label>
+                <label class="user-edit-field">
+                    <span>Username</span>
+                    <input type="text" name="username" required>
+                </label>
+                <label class="user-edit-field">
+                    <span>Email</span>
+                    <input type="email" name="email" required>
+                </label>
+                <label class="user-edit-field user-role-field" hidden>
+                    <span>Role</span>
+                    <select name="role">
+                        <option value="customer">customer</option>
+                        <option value="admin">admin</option>
+                    </select>
+                </label>
+            </div>
+            <div class="user-card-actions">
+                <button type="submit" class="btn btn-primary">Save</button>
+                <button type="button" class="btn btn-secondary" data-action="cancel">Cancel</button>
+            </div>
+        </form>
+    </template>
+</section>
+
+<script>
+    (() => {
+        const container = document.getElementById('users-admin');
+        const listEl = document.getElementById('users-list');
+        const statusEl = document.getElementById('users-status');
+        const loadingEl = document.getElementById('users-loading');
+        const emptyEl = document.getElementById('users-empty');
+        const cardTemplate = document.getElementById('user-card-template');
+        const editTemplate = document.getElementById('user-edit-template');
+
+        if (!container || !listEl || !cardTemplate || !editTemplate) {
+            return;
+        }
+
+        const currentUserId = container.dataset.currentUserId;
+        const isAdmin = container.dataset.currentUserRole === 'admin';
+        let usersById = new Map();
+
+        const showStatus = (text, type = 'info') => {
+            if (!text) {
+                statusEl.hidden = true;
+                statusEl.textContent = '';
+                statusEl.className = 'users-status';
+                return;
+            }
+            statusEl.hidden = false;
+            statusEl.textContent = text;
+            statusEl.className = `users-status users-status-${type}`;
+        };
+
+        const renderUsers = () => {
+            const fragment = document.createDocumentFragment();
+
+            for (const item of usersById.values()) {
+                const clone = cardTemplate.content.cloneNode(true);
+                const card = clone.querySelector('[data-user-id]');
+                card.dataset.userId = item.id;
+
+                clone.querySelector('[data-field="displayName"]').textContent = item.displayName;
+                const roleBadge = clone.querySelector('[data-field="role"]');
+                roleBadge.textContent = item.role;
+                roleBadge.classList.add(`role-${item.role}`);
+                clone.querySelector('[data-field="username"]').textContent = item.username;
+                clone.querySelector('[data-field="email"]').textContent = item.email;
+
+                fragment.appendChild(clone);
+            }
+
+            listEl.replaceChildren(fragment);
+            emptyEl.hidden = usersById.size > 0;
+        };
+
+        const loadUsers = async () => {
+            loadingEl.hidden = false;
+            emptyEl.hidden = true;
+            showStatus('');
+
+            try {
+                const response = await fetch('/api/users');
+                if (response.status === 401) {
+                    window.location.href = '/login';
+                    return;
+                }
+                if (!response.ok) {
+                    throw new Error('Unable to load users right now.');
+                }
+
+                const users = await response.json();
+                usersById = new Map(users.map((item) => [item.id, item]));
+                renderUsers();
+            } catch (error) {
+                showStatus(error.message || 'Unable to load users right now.', 'error');
+            } finally {
+                loadingEl.hidden = true;
+            }
+        };
+
+        const saveUser = async (event) => {
+            event.preventDefault();
+            const form = event.currentTarget;
+            const userId = form.dataset.userId;
+
+            const payload = {
+                displayName: form.elements.displayName.value.trim(),
+                username: form.elements.username.value.trim(),
+                email: form.elements.email.value.trim()
+            };
+
+            if (isAdmin && form.elements.role) {
+                payload.role = form.elements.role.value;
+            }
+
+            try {
+                const response = await fetch(`/api/users/${encodeURIComponent(userId)}`, {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+
+                const data = await response.json();
+                if (!response.ok) {
+                    showStatus(data.message || 'Unable to update user.', 'error');
+                    return;
+                }
+
+                usersById.set(data.id, data);
+                renderUsers();
+                showStatus(`${data.displayName} was updated successfully.`, 'success');
+            } catch (error) {
+                showStatus('Network error while updating user.', 'error');
+            }
+        };
+
+        const showEditor = (card, item) => {
+            const clone = editTemplate.content.cloneNode(true);
+            const form = clone.querySelector('form');
+            form.dataset.userId = item.id;
+            form.elements.displayName.value = item.displayName;
+            form.elements.username.value = item.username;
+            form.elements.email.value = item.email;
+
+            const roleField = form.querySelector('.user-role-field');
+            if (isAdmin && roleField) {
+                roleField.hidden = false;
+                form.elements.role.value = item.role;
+            }
+
+            form.addEventListener('submit', saveUser);
+            card.replaceWith(clone);
+            form.elements.displayName.focus();
+        };
+
+        const deleteUser = async (item) => {
+            const confirmed = window.confirm(`Delete user "${item.displayName}" (${item.email})?`);
+            if (!confirmed) {
+                return;
+            }
+
+            try {
+                const response = await fetch(`/api/users/${encodeURIComponent(item.id)}`, {
+                    method: 'DELETE'
+                });
+
+                if (response.status === 204) {
+                    usersById.delete(item.id);
+                    renderUsers();
+                    showStatus(`${item.displayName} was deleted.`, 'success');
+                    return;
+                }
+
+                const data = await response.json();
+                if (!response.ok) {
+                    showStatus(data.message || 'Unable to delete user.', 'error');
+                    return;
+                }
+
+                if (data.selfDeleted || item.id === currentUserId) {
+                    window.location.href = '/login';
+                    return;
+                }
+
+                usersById.delete(item.id);
+                renderUsers();
+                showStatus(`${item.displayName} was deleted.`, 'success');
+            } catch (error) {
+                showStatus('Network error while deleting user.', 'error');
+            }
+        };
+
+        listEl.addEventListener('click', async (event) => {
+            const button = event.target.closest('button[data-action]');
+            if (!button) {
+                return;
+            }
+
+            const card = button.closest('[data-user-id]');
+            if (!card) {
+                return;
+            }
+
+            const action = button.dataset.action;
+            if (action === 'cancel') {
+                renderUsers();
+                showStatus('');
+                return;
+            }
+
+            const item = usersById.get(card.dataset.userId);
+            if (!item) {
+                return;
+            }
+
+            if (action === 'edit') {
+                showEditor(card, item);
+            } else if (action === 'delete') {
+                await deleteUser(item);
+            }
+        });
+
+        loadUsers();
+    })();
+</script>
+
+<%- include('./partials/footer') %>

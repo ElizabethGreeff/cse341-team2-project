@@ -5,7 +5,12 @@
         <p>You are signed in as <strong>
                 <%= user.displayName %>
             </strong> (<%= user.role %>).</p>
-        <p>More admin tools will appear here as other feature sets are completed.</p>
+
+        <nav class="admin-links" aria-label="Admin management links">
+            <ul>
+                <li><a href="/users" class="btn btn-primary">Manage Users</a></li>
+            </ul>
+        </nav>
     </section>
 
 <%- include('../partials/footer') %>
