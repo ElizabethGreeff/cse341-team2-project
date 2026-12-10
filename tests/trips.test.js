@@ -17,14 +17,13 @@ const validateDocument = async (document) => {
 };
 
 describe("Trips API", () => {
-    test("GET /api/trips returns the seeded trips as an unwrapped array", async () => {
+    test("GET /api/trips returns a paginated and sorted response", async () => {
         const response = await request(app).get("/api/trips");
 
         expect(response.status).toBe(200);
         expect(response.headers["content-type"]).toContain("application/json");
-        expect(response.body).toBeInstanceOf(Array);
-        expect(response.body).toHaveLength(6);
-        expect(response.body).toEqual(
+        expect(response.body.data).toHaveLength(6);
+        expect(response.body.data).toEqual(
             expect.arrayContaining([
                 expect.objectContaining({
                     id: "alpine-panorama",
@@ -33,17 +32,170 @@ describe("Trips API", () => {
                 }),
             ])
         );
-        expect(response.body[0]).not.toHaveProperty("_id");
-        expect(response.body[0]).not.toHaveProperty("__v");
+        expect(response.body.data[0]).not.toHaveProperty("_id");
+        expect(response.body.data[0]).not.toHaveProperty("__v");
+        expect(response.body.pagination).toEqual({
+            page: 1,
+            limit: 10,
+            totalItems: 6,
+            totalPages: 1,
+            hasNextPage: false,
+            hasPreviousPage: false,
+        });
+        expect(response.body.metadata.sort).toEqual({ by: "name", order: "asc" });
     });
 
-    test("GET /api/trips returns an empty array when the collection is empty", async () => {
+    test("GET /api/trips returns empty page metadata when the collection is empty", async () => {
         await getDb().collection("trips").deleteMany({});
 
         const response = await request(app).get("/api/trips");
 
         expect(response.status).toBe(200);
-        expect(response.body).toEqual([]);
+        expect(response.body).toMatchObject({
+            data: [],
+            pagination: {
+                page: 1,
+                limit: 10,
+                totalItems: 0,
+                totalPages: 0,
+                hasNextPage: false,
+                hasPreviousPage: false,
+            },
+        });
+    });
+
+    test("GET /api/trips limits each result page and returns correct page metadata", async () => {
+        await getDb().collection("trips").deleteMany({});
+        const testTrips = Array.from({ length: 23 }, (_, index) => ({
+            id: `test-trip-${String(index).padStart(2, "0")}`,
+            name: index < 2
+                ? (index === 0 ? "Repeated Name" : "repeated name")
+                : `Test Trip ${String(index).padStart(2, "0")}`,
+            description: "Test trip description",
+            region: "central",
+            startStation: "nagoya",
+            endStation: "toyama",
+            duration: "1 hour",
+            distance: index,
+            highlights: ["Test highlight"],
+            bestSeason: "autumn",
+            operatingMonths: [4],
+            imageUrl: "/images/routes/test-trip.png",
+        }));
+        await Trip.insertMany(testTrips);
+
+        const firstPage = await request(app).get("/api/trips?limit=10");
+        const secondPage = await request(app).get("/api/trips?page=2&limit=10");
+        const singleItemPage = await request(app).get("/api/trips?limit=1");
+        const maximumPage = await request(app).get("/api/trips?limit=20");
+
+        expect(firstPage.status).toBe(200);
+        expect(firstPage.body.data).toHaveLength(10);
+        expect(secondPage.status).toBe(200);
+        expect(secondPage.body.data).toHaveLength(10);
+        expect(firstPage.body.data.map(({ id }) => id)).not.toEqual(
+            secondPage.body.data.map(({ id }) => id)
+        );
+        expect(
+            firstPage.body.data.map(({ id }) => id)
+                .filter((id) => secondPage.body.data.some((trip) => trip.id === id))
+        ).toEqual([]);
+        expect(firstPage.body.data.slice(0, 2).map(({ id }) => id)).toEqual([
+            "test-trip-00",
+            "test-trip-01",
+        ]);
+        expect(firstPage.body.pagination).toMatchObject({
+            page: 1,
+            limit: 10,
+            totalItems: 23,
+            totalPages: 3,
+            hasNextPage: true,
+            hasPreviousPage: false,
+        });
+        expect(secondPage.body.pagination).toMatchObject({
+            page: 2,
+            hasNextPage: true,
+            hasPreviousPage: true,
+        });
+        expect(singleItemPage.body.data).toHaveLength(1);
+        expect(singleItemPage.body.pagination.limit).toBe(1);
+        expect(maximumPage.body.data).toHaveLength(20);
+        expect(maximumPage.body.pagination.limit).toBe(20);
+    });
+
+    test("GET /api/trips validates pagination and sorting query parameters", async () => {
+        const invalidQueries = [
+            ["?page=0", "page", "page must be a positive integer."],
+            ["?page=1.5", "page", "page must be a positive integer."],
+            ["?page=-1", "page", "page must be a positive integer."],
+            ["?page=", "page", "page must be a positive integer."],
+            ["?page=1%0A", "page", "page must be a positive integer."],
+            ["?limit=%20", "limit", "limit must be a number between 1 and 20."],
+            ["?page=1&page=2", "page", "page must be provided only once."],
+            ["?limit=0", "limit", "limit must be a number between 1 and 20."],
+            ["?limit=21", "limit", "limit must be a number between 1 and 20."],
+            ["?limit=2.5", "limit", "limit must be a number between 1 and 20."],
+            ["?sortBy=unknown", "sortBy", "sortBy must be one of name, region, bestSeason, distance, or id."],
+            ["?sortOrder=up", "sortOrder", "sortOrder must be asc or desc."],
+        ];
+
+        for (const [query, field, message] of invalidQueries) {
+            const response = await request(app).get(`/api/trips${query}`);
+            expect(response.status).toBe(400);
+            expect(response.body).toEqual({
+                errors: [{ field, message }],
+            });
+            expect(response.body).not.toHaveProperty("pagination");
+        }
+
+        const multipleErrors = await request(app).get(
+            "/api/trips?sortOrder=up&limit=21&page=0&sortBy=unknown"
+        );
+        expect(multipleErrors.status).toBe(400);
+        expect(multipleErrors.body.errors.map(({ field }) => field)).toEqual([
+            "page",
+            "limit",
+            "sortBy",
+            "sortOrder",
+        ]);
+    });
+
+    test("GET /api/trips sorts numerically and returns an empty valid out-of-range page", async () => {
+        const ascendingNames = await request(app).get("/api/trips?sortBy=name");
+        const descendingNames = await request(app)
+            .get("/api/trips?sortBy=name&sortOrder=desc");
+        const descending = await request(app)
+            .get("/api/trips?sortBy=distance&sortOrder=desc");
+        const outOfRange = await request(app).get("/api/trips?page=2&limit=20");
+
+        expect(ascendingNames.status).toBe(200);
+        expect(descendingNames.status).toBe(200);
+        expect(ascendingNames.body.data.map(({ id }) => id)).not.toEqual(
+            descendingNames.body.data.map(({ id }) => id)
+        );
+        for (const sortBy of ["region", "bestSeason", "distance", "id"]) {
+            const response = await request(app).get(`/api/trips?sortBy=${sortBy}`);
+            expect(response.status).toBe(200);
+            expect(response.body.metadata.sort).toEqual({ by: sortBy, order: "asc" });
+        }
+        expect(descending.status).toBe(200);
+        expect(descending.body.data.map(({ distance }) => distance)).toEqual(
+            [...descending.body.data.map(({ distance }) => distance)].sort((a, b) => b - a)
+        );
+        expect(descending.body.metadata.sort).toEqual({
+            by: "distance",
+            order: "desc",
+        });
+        expect(outOfRange.status).toBe(200);
+        expect(outOfRange.body.data).toEqual([]);
+        expect(outOfRange.body.pagination).toMatchObject({
+            page: 2,
+            limit: 20,
+            totalItems: 6,
+            totalPages: 1,
+            hasNextPage: false,
+            hasPreviousPage: true,
+        });
     });
 
     test("GET /api/trips/:id returns one trip or a not-found error", async () => {
@@ -134,6 +286,9 @@ describe("Trip-related routes", () => {
         expect(listResponse.status).toBe(200);
         expect(listResponse.text).toContain('id="trip-card-template"');
         expect(listResponse.text).toContain('id="trips-loading"');
+        expect(listResponse.text).toContain('id="trips-previous"');
+        expect(listResponse.text).toContain('id="trips-next"');
+        expect(listResponse.text).toContain('id="trip-sort-by"');
         expect(listResponse.text).not.toContain("Alpine Panorama Express");
         expect(detailsResponse.status).toBe(200);
         expect(detailsResponse.text).toContain("Alpine Panorama Express");

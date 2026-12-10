@@ -81,6 +81,82 @@ const router = Router();
  *       properties:
  *         error:
  *           type: string
+ *     TripListResponse:
+ *       type: object
+ *       required:
+ *         - data
+ *         - pagination
+ *         - metadata
+ *       properties:
+ *         data:
+ *           type: array
+ *           items:
+ *             $ref: '#/components/schemas/Trip'
+ *         pagination:
+ *           type: object
+ *           required:
+ *             - page
+ *             - limit
+ *             - totalItems
+ *             - totalPages
+ *             - hasNextPage
+ *             - hasPreviousPage
+ *           properties:
+ *             page:
+ *               type: integer
+ *               example: 1
+ *             limit:
+ *               type: integer
+ *               example: 10
+ *             totalItems:
+ *               type: integer
+ *               example: 6
+ *             totalPages:
+ *               type: integer
+ *               example: 1
+ *             hasNextPage:
+ *               type: boolean
+ *               example: false
+ *             hasPreviousPage:
+ *               type: boolean
+ *               example: false
+ *         metadata:
+ *           type: object
+ *           required:
+ *             - sort
+ *           properties:
+ *             sort:
+ *               type: object
+ *               required:
+ *                 - by
+ *                 - order
+ *               properties:
+ *                 by:
+ *                   type: string
+ *                   enum: [name, region, bestSeason, distance, id]
+ *                   example: name
+ *                 order:
+ *                   type: string
+ *                   enum: [asc, desc]
+ *                   example: asc
+ *     TripValidationError:
+ *       type: object
+ *       required:
+ *         - errors
+ *       properties:
+ *         errors:
+ *           type: array
+ *           items:
+ *             type: object
+ *             required:
+ *               - field
+ *               - message
+ *             properties:
+ *               field:
+ *                 type: string
+ *                 enum: [page, limit, sortBy, sortOrder]
+ *               message:
+ *                 type: string
  */
 /**
  * @swagger
@@ -88,16 +164,106 @@ const router = Router();
  *   get:
  *     tags:
  *       - Trips
- *     summary: Get all trips
+ *     summary: Get a paginated, sorted list of trips
+ *     description: Returns a page of trips. String fields are sorted case-insensitively; ties are broken by trip ID ascending unless sorting by ID.
+ *     parameters:
+ *       - in: query
+ *         name: page
+ *         required: false
+ *         description: Positive base-10 page number.
+ *         schema:
+ *           type: integer
+ *           minimum: 1
+ *           default: 1
+ *         example: 2
+ *       - in: query
+ *         name: limit
+ *         required: false
+ *         description: Number of trips per page; the maximum is 20.
+ *         schema:
+ *           type: integer
+ *           minimum: 1
+ *           maximum: 20
+ *           default: 10
+ *         example: 10
+ *       - in: query
+ *         name: sortBy
+ *         required: false
+ *         description: Field used to sort results.
+ *         schema:
+ *           type: string
+ *           enum: [name, region, bestSeason, distance, id]
+ *           default: name
+ *         example: distance
+ *       - in: query
+ *         name: sortOrder
+ *         required: false
+ *         description: Sort direction.
+ *         schema:
+ *           type: string
+ *           enum: [asc, desc]
+ *           default: asc
+ *         example: desc
  *     responses:
  *       200:
- *         description: Trips returned successfully; an empty list is returned when no trips exist.
+ *         description: Trips returned successfully, including when the page or collection is empty.
  *         content:
  *           application/json:
  *             schema:
- *               type: array
- *               items:
- *                 $ref: '#/components/schemas/Trip'
+ *               $ref: '#/components/schemas/TripListResponse'
+ *             examples:
+ *               emptyCollection:
+ *                 summary: Empty result set
+ *                 value:
+ *                   data: []
+ *                   pagination:
+ *                     page: 1
+ *                     limit: 10
+ *                     totalItems: 0
+ *                     totalPages: 0
+ *                     hasNextPage: false
+ *                     hasPreviousPage: false
+ *                   metadata:
+ *                     sort:
+ *                       by: name
+ *                       order: asc
+ *       400:
+ *         description: Invalid parameters return field/message errors in query-parameter order; repeated values return a provided-only-once error.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/TripValidationError'
+ *             examples:
+ *               invalidLimit:
+ *                 summary: Limit outside the supported range
+ *                 value:
+ *                   errors:
+ *                     - field: limit
+ *                       message: limit must be a number between 1 and 20.
+ *               invalidPage:
+ *                 summary: Page is not a positive integer
+ *                 value:
+ *                   errors:
+ *                     - field: page
+ *                       message: page must be a positive integer.
+ *               invalidSortBy:
+ *                 summary: Unsupported sort field
+ *                 value:
+ *                   errors:
+ *                     - field: sortBy
+ *                       message: sortBy must be one of name, region, bestSeason, distance, or id.
+ *               invalidSortOrder:
+ *                 summary: Unsupported sort direction
+ *                 value:
+ *                   errors:
+ *                     - field: sortOrder
+ *                       message: sortOrder must be asc or desc.
+ *               repeatedParameter:
+ *                 summary: A parameter was repeated
+ *                 value:
+ *                   errors:
+ *                     - field: page
+ *                       message: page must be provided only once.
  *       500:
  *         description: Failed to fetch trips
  *         content:
