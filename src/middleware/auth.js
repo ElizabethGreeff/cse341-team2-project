@@ -10,9 +10,9 @@ export const loadSessionUser = (req, res, next) => {
     next();
 };
 
-const isLoggedIn = (req) => Boolean(req.user);
+const isLoggedIn = (req) => { return Boolean(req.user); };
 
-const hasRole = (req, role) => req.user && req.user.role === role;
+const hasRole = (req, role) => { return req.user && req.user.role === role; };
 
 /**
  * API routes: return 401 JSON if not authenticated.
@@ -21,7 +21,7 @@ export const requireApiLogin = (req, res, next) => {
     if (!isLoggedIn(req)) {
         return res.status(401).json({ message: 'Authentication required' });
     }
-    next();
+    return next();
 };
 
 /**
@@ -31,7 +31,7 @@ export const requirePageLogin = (req, res, next) => {
     if (!isLoggedIn(req)) {
         return res.redirect('/login');
     }
-    next();
+    return next();
 };
 
 /**
@@ -45,7 +45,7 @@ export const requireApiRole = (role) => (req, res, next) => {
     if (!hasRole(req, role)) {
         return res.status(403).json({ message: 'Forbidden' });
     }
-    next();
+    return next();
 };
 
 /**
@@ -63,5 +63,5 @@ export const requirePageRole = (role) => (req, res, next) => {
             message: 'You do not have permission to access this page.'
         });
     }
-    next();
+    return next();
 };

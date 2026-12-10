@@ -1,6 +1,23 @@
 <%- include('../partials/header') %>
 <h1><%= title %></h1>
 
+<div id="trip-list-controls">
+    <label for="trip-sort-by">Sort by:</label>
+    <select id="trip-sort-by">
+        <option value="name">Name</option>
+        <option value="region">Region</option>
+        <option value="bestSeason">Best season</option>
+        <option value="distance">Distance</option>
+        <option value="id">ID</option>
+    </select>
+
+    <label for="trip-sort-order">Order:</label>
+    <select id="trip-sort-order">
+        <option value="asc">Ascending</option>
+        <option value="desc">Descending</option>
+    </select>
+</div>
+
 <div id="filters">
     <label for="region-filter">Search by Region:</label>
     <select id="region-filter">
@@ -11,13 +28,25 @@
     <select id="season-filter">
         <option value="all">Any Season</option>
     </select>
+
+    <label for="trip-search">Search trips:</label>
+    <input id="trip-search" type="search"
+        placeholder="Search names and descriptions" autocomplete="off">
 </div>
 
 <p id="trips-loading" role="status">Loading trips...</p>
 <p id="trips-error" role="alert" hidden></p>
 <p id="trips-empty" role="status" hidden></p>
+<p id="trips-result-count" aria-live="polite"></p>
+<p id="trips-active-filters"></p>
 
 <div class="routes-grid" id="trips-list"></div>
+
+<nav id="trip-pagination" aria-label="Trip list pages">
+    <button id="trips-previous" type="button" disabled>Previous</button>
+    <span id="trips-page-indicator" aria-live="polite">Page 1</span>
+    <button id="trips-next" type="button" disabled>Next</button>
+</nav>
 
 <template id="trip-card-template">
     <article class="route-card">

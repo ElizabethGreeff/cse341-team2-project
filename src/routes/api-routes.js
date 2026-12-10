@@ -81,6 +81,112 @@ const router = Router();
  *       properties:
  *         error:
  *           type: string
+ *     TripListResponse:
+ *       type: object
+ *       required:
+ *         - data
+ *         - pagination
+ *         - metadata
+ *       properties:
+ *         data:
+ *           type: array
+ *           items:
+ *             $ref: '#/components/schemas/Trip'
+ *         pagination:
+ *           type: object
+ *           required:
+ *             - page
+ *             - limit
+ *             - totalItems
+ *             - totalPages
+ *             - hasNextPage
+ *             - hasPreviousPage
+ *           properties:
+ *             page:
+ *               type: integer
+ *               example: 1
+ *             limit:
+ *               type: integer
+ *               example: 10
+ *             totalItems:
+ *               type: integer
+ *               example: 6
+ *             totalPages:
+ *               type: integer
+ *               example: 1
+ *             hasNextPage:
+ *               type: boolean
+ *               example: false
+ *             hasPreviousPage:
+ *               type: boolean
+ *               example: false
+ *         metadata:
+ *           type: object
+ *           required:
+ *             - filters
+ *             - availableFilters
+ *             - sort
+ *           properties:
+ *             filters:
+ *               type: object
+ *               properties:
+ *                 region:
+ *                   type: string
+ *                   example: central
+ *                 season:
+ *                   type: string
+ *                   example: autumn
+ *                 q:
+ *                   type: string
+ *                   example: alpine
+ *             availableFilters:
+ *               type: object
+ *               required:
+ *                 - regions
+ *                 - seasons
+ *               properties:
+ *                 regions:
+ *                   type: array
+ *                   items:
+ *                     type: string
+ *                   example: [central, hokkaido, kansai, northern]
+ *                 seasons:
+ *                   type: array
+ *                   items:
+ *                     type: string
+ *                   example: [autumn, spring, summer, winter]
+ *             sort:
+ *               type: object
+ *               required:
+ *                 - by
+ *                 - order
+ *               properties:
+ *                 by:
+ *                   type: string
+ *                   enum: [name, region, bestSeason, distance, id]
+ *                   example: name
+ *                 order:
+ *                   type: string
+ *                   enum: [asc, desc]
+ *                   example: asc
+ *     TripValidationError:
+ *       type: object
+ *       required:
+ *         - errors
+ *       properties:
+ *         errors:
+ *           type: array
+ *           items:
+ *             type: object
+ *             required:
+ *               - field
+ *               - message
+ *             properties:
+ *               field:
+ *                 type: string
+ *                 enum: [page, limit, region, season, q, sortBy, sortOrder]
+ *               message:
+ *                 type: string
  */
 /**
  * @swagger
@@ -88,16 +194,152 @@ const router = Router();
  *   get:
  *     tags:
  *       - Trips
- *     summary: Get all trips
+ *     summary: Get a paginated, sorted list of trips
+ *     description: Returns a page of trips matching optional region, season, and literal name/description search filters. Filter choices are case-insensitive; string sorting is also case-insensitive, with trip ID ascending as the tie-breaker unless sorting by ID.
+ *     parameters:
+ *       - in: query
+ *         name: page
+ *         required: false
+ *         description: Positive base-10 page number.
+ *         schema:
+ *           type: integer
+ *           minimum: 1
+ *           default: 1
+ *         example: 2
+ *       - in: query
+ *         name: limit
+ *         required: false
+ *         description: Number of trips per page; the maximum is 20.
+ *         schema:
+ *           type: integer
+ *           minimum: 1
+ *           maximum: 20
+ *           default: 10
+ *         example: 10
+ *       - in: query
+ *         name: region
+ *         required: false
+ *         description: Trimmed, case-insensitive exact match against an available trip region. Blank values are ignored.
+ *         schema:
+ *           type: string
+ *           maxLength: 50
+ *         example: central
+ *       - in: query
+ *         name: season
+ *         required: false
+ *         description: Trimmed, case-insensitive exact match against an available trip season. Blank values are ignored.
+ *         schema:
+ *           type: string
+ *           maxLength: 30
+ *         example: autumn
+ *       - in: query
+ *         name: q
+ *         required: false
+ *         description: Trimmed, case-insensitive literal substring search against trip names or descriptions. Blank values are ignored.
+ *         schema:
+ *           type: string
+ *           maxLength: 100
+ *         example: alpine
+ *       - in: query
+ *         name: sortBy
+ *         required: false
+ *         description: Field used to sort results.
+ *         schema:
+ *           type: string
+ *           enum: [name, region, bestSeason, distance, id]
+ *           default: name
+ *         example: distance
+ *       - in: query
+ *         name: sortOrder
+ *         required: false
+ *         description: Sort direction.
+ *         schema:
+ *           type: string
+ *           enum: [asc, desc]
+ *           default: asc
+ *         example: desc
  *     responses:
  *       200:
- *         description: Trips returned successfully; an empty list is returned when no trips exist.
+ *         description: Trips returned successfully, including empty results. Pagination totals count only filtered/search-matching trips; available filter values are from the full collection.
  *         content:
  *           application/json:
  *             schema:
- *               type: array
- *               items:
- *                 $ref: '#/components/schemas/Trip'
+ *               $ref: '#/components/schemas/TripListResponse'
+ *             examples:
+ *               emptyCollection:
+ *                 summary: Empty result set
+ *                 value:
+ *                   data: []
+ *                   pagination:
+ *                     page: 1
+ *                     limit: 10
+ *                     totalItems: 0
+ *                     totalPages: 0
+ *                     hasNextPage: false
+ *                     hasPreviousPage: false
+ *                   metadata:
+ *                     filters: {}
+ *                     availableFilters:
+ *                       regions: []
+ *                       seasons: []
+ *                     sort:
+ *                       by: name
+ *                       order: asc
+ *       400:
+ *         description: Invalid parameters return field/message errors in query-parameter order; repeated values return a provided-only-once error.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/TripValidationError'
+ *             examples:
+ *               invalidLimit:
+ *                 summary: Limit outside the supported range
+ *                 value:
+ *                   errors:
+ *                     - field: limit
+ *                       message: limit must be a number between 1 and 20.
+ *               invalidPage:
+ *                 summary: Page is not a positive integer
+ *                 value:
+ *                   errors:
+ *                     - field: page
+ *                       message: page must be a positive integer.
+ *               invalidSortBy:
+ *                 summary: Unsupported sort field
+ *                 value:
+ *                   errors:
+ *                     - field: sortBy
+ *                       message: sortBy must be one of name, region, bestSeason, distance, or id.
+ *               invalidSortOrder:
+ *                 summary: Unsupported sort direction
+ *                 value:
+ *                   errors:
+ *                     - field: sortOrder
+ *                       message: sortOrder must be asc or desc.
+ *               invalidRegion:
+ *                 summary: Region is not available
+ *                 value:
+ *                   errors:
+ *                     - field: region
+ *                       message: region must match an available trip region.
+ *               invalidSeason:
+ *                 summary: Season is not available
+ *                 value:
+ *                   errors:
+ *                     - field: season
+ *                       message: season must match an available trip season.
+ *               invalidSearch:
+ *                 summary: Search term is too long
+ *                 value:
+ *                   errors:
+ *                     - field: q
+ *                       message: q must be at most 100 characters.
+ *               repeatedParameter:
+ *                 summary: A parameter was repeated
+ *                 value:
+ *                   errors:
+ *                     - field: page
+ *                       message: page must be provided only once.
  *       500:
  *         description: Failed to fetch trips
  *         content:
