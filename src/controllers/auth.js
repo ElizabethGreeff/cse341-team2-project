@@ -12,7 +12,8 @@ export const registerPage = (req, res) => {
     if (req.user) {
         return res.redirect(req.user.role === 'admin' ? '/admin' : '/');
     }
-    res.render('register', {
+
+    return res.render('register', {
         title: 'Register',
         error: null,
         formData: {}
@@ -101,7 +102,8 @@ export const loginPage = (req, res) => {
     }
 
     const registered = req.query.registered === '1';
-    res.render('login', {
+
+    return res.render('login', {
         title: 'Login',
         error: null,
         success: registered ? 'Registration successful! Please log in.' : null

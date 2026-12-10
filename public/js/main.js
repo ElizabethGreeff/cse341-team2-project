@@ -17,13 +17,51 @@ const hookTripsCatalog = async () => {
     const templateEl = document.getElementById('trip-card-template');
     const regionSelect = document.getElementById('region-filter');
     const seasonSelect = document.getElementById('season-filter');
+    const searchInput = document.getElementById('trip-search');
+    const sortBySelect = document.getElementById('trip-sort-by');
+    const sortOrderSelect = document.getElementById('trip-sort-order');
+    const previousButton = document.getElementById('trips-previous');
+    const nextButton = document.getElementById('trips-next');
+    const pageIndicator = document.getElementById('trips-page-indicator');
+    const resultCount = document.getElementById('trips-result-count');
+    const activeFilters = document.getElementById('trips-active-filters');
     const loadingEl = document.getElementById('trips-loading');
     const errorEl = document.getElementById('trips-error');
     const emptyEl = document.getElementById('trips-empty');
 
-    if (!listEl || !templateEl || !regionSelect || !seasonSelect) {
+    if (
+        !listEl ||
+        !templateEl ||
+        !regionSelect ||
+        !seasonSelect ||
+        !searchInput ||
+        !sortBySelect ||
+        !sortOrderSelect ||
+        !previousButton ||
+        !nextButton ||
+        !pageIndicator ||
+        !resultCount ||
+        !activeFilters
+    ) {
         return;
     }
+
+    const pageSize = 10;
+    const sortFields = ['name', 'region', 'bestSeason', 'distance', 'id'];
+    const validPage = (value) => /^\d+$/.test(value) &&
+        value.trim() === value &&
+        Number.isSafeInteger(Number(value)) &&
+        Number(value) > 0;
+    let page = 1;
+    let sortBy = 'name';
+    let sortOrder = 'asc';
+    let region = '';
+    let season = '';
+    let searchTerm = '';
+    let totalItems = 0;
+    let tripsOnPage = [];
+    let latestRequest = 0;
+    let searchDebounce;
 
     const showMessage = (element, text) => {
         loadingEl.hidden = true;
@@ -69,40 +107,31 @@ const hookTripsCatalog = async () => {
         select.replaceChildren(fragment);
     };
 
-    const updateFilterUrl = () => {
+    const updateUrl = (method) => {
         const url = new URL(window.location.href);
 
-        if (regionSelect.value === 'all') {
-            url.searchParams.delete('region');
-        } else {
-            url.searchParams.set('region', regionSelect.value);
-        }
+        const state = { page, sortBy, sortOrder, region, season, q: searchTerm };
+        Object.entries(state).forEach(([key, value]) => {
+            if (value) {
+                url.searchParams.set(key, String(value));
+            } else {
+                url.searchParams.delete(key);
+            }
+        });
 
-        if (seasonSelect.value === 'all') {
-            url.searchParams.delete('season');
-        } else {
-            url.searchParams.set('season', seasonSelect.value);
-        }
-
-        window.history.replaceState(null, '', url.toString());
+        window.history[method](null, '', url.toString());
     };
 
-    const renderTrips = (trips) => {
-        const selectedRegion = regionSelect.value;
-        const selectedSeason = seasonSelect.value;
-        const visibleTrips = trips.filter((trip) =>
-            (selectedRegion === 'all' || trip.region === selectedRegion) &&
-            (selectedSeason === 'all' || trip.bestSeason === selectedSeason)
-        );
+    const renderTrips = () => {
         const fragment = document.createDocumentFragment();
 
-        visibleTrips.forEach((trip) => {
+        tripsOnPage.forEach((trip) => {
             const card = templateEl.content.cloneNode(true);
             const cardEl = card.querySelector('.route-card');
             const regionClass = TRIP_REGION_CLASSES[trip.region];
             const seasonClass = TRIP_SEASON_CLASSES[trip.bestSeason];
 
-            if (regionClass) {
+            if (Object.hasOwn(TRIP_REGION_CLASSES, trip.region) && regionClass) {
                 cardEl.classList.add(regionClass);
             }
 
@@ -116,7 +145,7 @@ const hookTripsCatalog = async () => {
 
             const seasonEl = card.querySelector('[data-field="season"]');
             seasonEl.textContent = `Best in ${trip.bestSeason}`;
-            if (seasonClass) {
+            if (Object.hasOwn(TRIP_SEASON_CLASSES, trip.bestSeason) && seasonClass) {
                 seasonEl.classList.add(seasonClass);
             }
 
@@ -134,58 +163,265 @@ const hookTripsCatalog = async () => {
         });
 
         listEl.replaceChildren(fragment);
-        if (visibleTrips.length === 0) {
+        if (tripsOnPage.length === 0) {
             showMessage(
                 emptyEl,
-                trips.length === 0
-                    ? 'No trips are available right now.'
-                    : 'No trips match the selected filters.'
+                totalItems > 0
+                    ? 'No trips are available on this page.'
+                    : region || season || searchTerm
+                        ? 'No trips match the selected filters or search.'
+                        : 'No trips are available right now.'
             );
         } else {
             showMessage(null);
         }
     };
 
-    try {
-        const response = await fetch('/api/trips');
-        if (!response.ok) {
-            throw new Error(`Failed to load trips (${response.status})`);
+    const readUrlState = () => {
+        const url = new URL(window.location.href);
+        const requestedPage = url.searchParams.get('page');
+        const requestedSortBy = url.searchParams.get('sortBy');
+        const requestedSortOrder = url.searchParams.get('sortOrder');
+
+        page = requestedPage && validPage(requestedPage) ? Number(requestedPage) : 1;
+        sortBy = sortFields.includes(requestedSortBy) ? requestedSortBy : 'name';
+        sortOrder = requestedSortOrder === 'desc' ? 'desc' : 'asc';
+        region = url.searchParams.get('region')?.trim() || '';
+        season = url.searchParams.get('season')?.trim() || '';
+        searchTerm = url.searchParams.get('q')?.trim() || '';
+        sortBySelect.value = sortBy;
+        sortOrderSelect.value = sortOrder;
+        searchInput.value = searchTerm;
+    };
+
+    const updateActiveFilters = (filters) => {
+        const active = [];
+        if (filters.region) {
+            active.push(`Region: ${filters.region}`);
+        }
+        if (filters.season) {
+            active.push(`Season: ${filters.season}`);
+        }
+        if (filters.q) {
+            active.push(`Search: ${filters.q}`);
+        }
+        activeFilters.textContent = active.length > 0
+            ? `Active filters: ${active.join(' · ')}`
+            : '';
+    };
+
+    const isOptionalString = (value) => value === undefined || typeof value === 'string';
+    const isPayload = (payload) =>
+        payload &&
+        Array.isArray(payload.data) &&
+        payload.data.every(isTrip) &&
+        payload.pagination &&
+        Number.isInteger(payload.pagination.page) &&
+        Number.isInteger(payload.pagination.limit) &&
+        Number.isInteger(payload.pagination.totalItems) &&
+        Number.isInteger(payload.pagination.totalPages) &&
+        typeof payload.pagination.hasNextPage === 'boolean' &&
+        typeof payload.pagination.hasPreviousPage === 'boolean' &&
+        payload.metadata &&
+        payload.metadata.sort &&
+        sortFields.includes(payload.metadata.sort.by) &&
+        ['asc', 'desc'].includes(payload.metadata.sort.order) &&
+        payload.metadata.filters &&
+        typeof payload.metadata.filters === 'object' &&
+        !Array.isArray(payload.metadata.filters) &&
+        isOptionalString(payload.metadata.filters.region) &&
+        isOptionalString(payload.metadata.filters.season) &&
+        isOptionalString(payload.metadata.filters.q) &&
+        payload.metadata.availableFilters &&
+        Array.isArray(payload.metadata.availableFilters.regions) &&
+        payload.metadata.availableFilters.regions.every((value) => typeof value === 'string') &&
+        Array.isArray(payload.metadata.availableFilters.seasons) &&
+        payload.metadata.availableFilters.seasons.every((value) => typeof value === 'string');
+
+    const recoverFromValidationError = (errors) => {
+        if (!Array.isArray(errors) || errors.length === 0) {
+            return false;
         }
 
-        const trips = await response.json();
-        if (!Array.isArray(trips) || !trips.every(isTrip)) {
-            throw new Error('Trip API returned an invalid response');
+        let changed = false;
+        errors.forEach(({ field }) => {
+            if (field === 'page') {
+                page = 1;
+                changed = true;
+            } else if (field === 'limit') {
+                changed = true;
+            } else if (field === 'region') {
+                region = '';
+                changed = true;
+            } else if (field === 'season') {
+                season = '';
+                changed = true;
+            } else if (field === 'q') {
+                searchTerm = '';
+                changed = true;
+            } else if (field === 'sortBy') {
+                sortBy = 'name';
+                changed = true;
+            } else if (field === 'sortOrder') {
+                sortOrder = 'asc';
+                changed = true;
+            }
+        });
+
+        return changed;
+    };
+
+    const loadTrips = async (historyMethod) => {
+        const requestNumber = ++latestRequest;
+        if (historyMethod) {
+            updateUrl(historyMethod);
         }
 
-        const regions = [...new Set(trips.map((trip) => trip.region))].sort();
-        const seasons = [...new Set(trips.map((trip) => trip.bestSeason))].sort();
-        addFilterOptions(regionSelect, regions, 'All Regions');
-        addFilterOptions(seasonSelect, seasons, 'Any Season');
-
-        const query = new URLSearchParams(window.location.search);
-        const requestedRegion = query.get('region');
-        const requestedSeason = query.get('season');
-        regionSelect.value = regions.includes(requestedRegion) ? requestedRegion : 'all';
-        seasonSelect.value = seasons.includes(requestedSeason) ? requestedSeason : 'all';
-        updateFilterUrl();
-
-        regionSelect.addEventListener('change', () => {
-            updateFilterUrl();
-            renderTrips(trips);
-        });
-        seasonSelect.addEventListener('change', () => {
-            updateFilterUrl();
-            renderTrips(trips);
-        });
-
-        renderTrips(trips);
-    } catch (error) {
         listEl.replaceChildren();
-        showMessage(
-            errorEl,
-            'Unable to load trips right now. Please try again in a moment.'
-        );
-    }
+        resultCount.textContent = '';
+        activeFilters.textContent = '';
+        previousButton.disabled = true;
+        nextButton.disabled = true;
+        showMessage(loadingEl, 'Loading trips...');
+
+        const params = new URLSearchParams({
+            page: String(page),
+            limit: String(pageSize),
+            sortBy,
+            sortOrder,
+        });
+        if (region) {
+            params.set('region', region);
+        }
+        if (season) {
+            params.set('season', season);
+        }
+        if (searchTerm) {
+            params.set('q', searchTerm);
+        }
+
+        try {
+            const response = await fetch(`/api/trips?${params.toString()}`);
+            if (response.status === 400) {
+                const errorPayload = await response.json();
+                if (requestNumber !== latestRequest) {
+                    return;
+                }
+                if (recoverFromValidationError(errorPayload.errors)) {
+                    searchInput.value = searchTerm;
+                    sortBySelect.value = sortBy;
+                    sortOrderSelect.value = sortOrder;
+                    regionSelect.value = region || 'all';
+                    seasonSelect.value = season || 'all';
+                    updateUrl('replaceState');
+                    loadTrips();
+                    return;
+                }
+                throw new Error('Trip API rejected the query');
+            }
+            if (!response.ok) {
+                throw new Error(`Failed to load trips (${response.status})`);
+            }
+
+            const payload = await response.json();
+            if (requestNumber !== latestRequest) {
+                return;
+            }
+            if (!isPayload(payload)) {
+                throw new Error('Trip API returned an invalid response');
+            }
+
+            tripsOnPage = payload.data;
+            totalItems = payload.pagination.totalItems;
+            region = payload.metadata.filters.region || '';
+            season = payload.metadata.filters.season || '';
+            searchTerm = payload.metadata.filters.q || '';
+            addFilterOptions(
+                regionSelect,
+                payload.metadata.availableFilters.regions,
+                'All Regions'
+            );
+            addFilterOptions(
+                seasonSelect,
+                payload.metadata.availableFilters.seasons,
+                'Any Season'
+            );
+            regionSelect.value = region || 'all';
+            seasonSelect.value = season || 'all';
+            searchInput.value = searchTerm;
+            pageIndicator.textContent = payload.pagination.totalPages === 0
+                ? `Page ${payload.pagination.page}`
+                : `Page ${payload.pagination.page} of ${payload.pagination.totalPages}`;
+            previousButton.disabled = !payload.pagination.hasPreviousPage;
+            nextButton.disabled = !payload.pagination.hasNextPage;
+            resultCount.textContent =
+                `Showing ${payload.data.length} of ${payload.pagination.totalItems} trips`;
+            updateActiveFilters(payload.metadata.filters);
+            updateUrl('replaceState');
+            renderTrips();
+        } catch (error) {
+            if (requestNumber !== latestRequest) {
+                return;
+            }
+            listEl.replaceChildren();
+            showMessage(
+                errorEl,
+                'Unable to load trips right now. Please try again in a moment.'
+            );
+        }
+    };
+
+    readUrlState();
+    updateUrl('replaceState');
+    regionSelect.addEventListener('change', () => {
+        region = regionSelect.value === 'all' ? '' : regionSelect.value;
+        page = 1;
+        clearTimeout(searchDebounce);
+        loadTrips('pushState');
+    });
+    seasonSelect.addEventListener('change', () => {
+        season = seasonSelect.value === 'all' ? '' : seasonSelect.value;
+        page = 1;
+        clearTimeout(searchDebounce);
+        loadTrips('pushState');
+    });
+    searchInput.addEventListener('input', () => {
+        searchTerm = searchInput.value.trim();
+        page = 1;
+        latestRequest += 1;
+        clearTimeout(searchDebounce);
+        searchDebounce = setTimeout(() => loadTrips('pushState'), 300);
+    });
+    sortBySelect.addEventListener('change', () => {
+        sortBy = sortBySelect.value;
+        page = 1;
+        clearTimeout(searchDebounce);
+        loadTrips('pushState');
+    });
+    sortOrderSelect.addEventListener('change', () => {
+        sortOrder = sortOrderSelect.value;
+        page = 1;
+        clearTimeout(searchDebounce);
+        loadTrips('pushState');
+    });
+    previousButton.addEventListener('click', () => {
+        if (page > 1) {
+            page -= 1;
+            clearTimeout(searchDebounce);
+            loadTrips('pushState');
+        }
+    });
+    nextButton.addEventListener('click', () => {
+        page += 1;
+        clearTimeout(searchDebounce);
+        loadTrips('pushState');
+    });
+    window.addEventListener('popstate', () => {
+        clearTimeout(searchDebounce);
+        readUrlState();
+        loadTrips();
+    });
+    loadTrips();
 };
 
 const hookTrainsCatalog = async () => {
