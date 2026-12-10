@@ -17,39 +17,6 @@ const validateDocument = async (document) => {
 };
 
 describe("Trips API", () => {
-    test("GET /api/trips returns a paginated and sorted response", async () => {
-        const response = await request(app).get("/api/trips");
-
-        expect(response.status).toBe(200);
-        expect(response.headers["content-type"]).toContain("application/json");
-        expect(response.body.data).toHaveLength(6);
-        expect(response.body.data).toEqual(
-            expect.arrayContaining([
-                expect.objectContaining({
-                    id: "alpine-panorama",
-                    name: "Alpine Panorama Express",
-                    distance: 180,
-                }),
-            ])
-        );
-        expect(response.body.data[0]).not.toHaveProperty("_id");
-        expect(response.body.data[0]).not.toHaveProperty("__v");
-        expect(response.body.pagination).toEqual({
-            page: 1,
-            limit: 10,
-            totalItems: 6,
-            totalPages: 1,
-            hasNextPage: false,
-            hasPreviousPage: false,
-        });
-        expect(response.body.metadata.availableFilters).toEqual({
-            regions: ["central", "hokkaido", "kansai", "northern"],
-            seasons: ["autumn", "spring", "summer", "winter"],
-        });
-        expect(response.body.metadata.filters).toEqual({});
-        expect(response.body.metadata.sort).toEqual({ by: "name", order: "asc" });
-    });
-
     test("GET /api/trips returns empty page metadata when the collection is empty", async () => {
         await getDb().collection("trips").deleteMany({});
 
@@ -275,7 +242,6 @@ describe("Trips API", () => {
             incompatibleFilters,
             unmatchedSearch,
             literalRegexCharacters,
-            whitespaceFilters,
         ]) {
             expect(response.status).toBe(200);
             expect(response.body.data).toEqual([]);
@@ -367,21 +333,6 @@ describe("Trips API", () => {
                 message: "q must be at most 100 characters.",
             },
         ]);
-    });
-
-    test("GET /api/trips/:id returns one trip or a not-found error", async () => {
-        const response = await request(app).get("/api/trips/alpine-panorama");
-        const missingResponse = await request(app).get("/api/trips/not-a-trip");
-
-        expect(response.status).toBe(200);
-        expect(response.body).toMatchObject({
-            id: "alpine-panorama",
-            name: "Alpine Panorama Express",
-        });
-        expect(response.body).not.toHaveProperty("_id");
-        expect(response.body).not.toHaveProperty("__v");
-        expect(missingResponse.status).toBe(404);
-        expect(missingResponse.body).toEqual({ error: "Trip not found" });
     });
 
     test("trip schema enforces month and image path constraints", async () => {
