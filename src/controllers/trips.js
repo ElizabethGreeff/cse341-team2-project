@@ -1,7 +1,10 @@
 import {
+    createTrip as createTripRecord,
+    deleteTrip as deleteTripRecord,
     getAllTrips as findAllTrips,
     getTripFilterOptions as findTripFilterOptions,
     getTripById as findTripById,
+    updateTrip as updateTripRecord,
 } from "../models/trips.js";
 
 const sortFields = ["name", "region", "bestSeason", "distance", "id"];
@@ -137,6 +140,63 @@ export async function getTripById(req, res) {
         return res.status(500).json({
             error: "Failed to fetch trip",
         });
+    }
+}
+
+export async function createTrip(req, res) {
+    try {
+        const created = await createTripRecord(req.body);
+        return res.status(201).json(created);
+    } catch (error) {
+        console.error("Error creating trip:", error);
+
+        if (error?.code === 11000) {
+            return res.status(409).json({ error: "Trip already exists" });
+        }
+
+        if (error?.name === "ValidationError") {
+            return res.status(400).json({ error: "Invalid trip data" });
+        }
+
+        return res.status(500).json({ error: "Failed to create trip" });
+    }
+}
+
+export async function updateTrip(req, res) {
+    try {
+        const tripData = { ...req.body };
+        delete tripData.id;
+        delete tripData._id;
+        delete tripData.__v;
+
+        const updated = await updateTripRecord(req.params.id, tripData);
+        if (!updated) {
+            return res.status(404).json({ error: "Trip not found" });
+        }
+
+        return res.status(200).json(updated);
+    } catch (error) {
+        console.error("Error updating trip:", error);
+
+        if (error?.name === "ValidationError") {
+            return res.status(400).json({ error: "Invalid trip data" });
+        }
+
+        return res.status(500).json({ error: "Failed to update trip" });
+    }
+}
+
+export async function deleteTrip(req, res) {
+    try {
+        const deleted = await deleteTripRecord(req.params.id);
+        if (!deleted) {
+            return res.status(404).json({ error: "Trip not found" });
+        }
+
+        return res.status(200).json({ message: "Trip deleted successfully" });
+    } catch (error) {
+        console.error("Error deleting trip:", error);
+        return res.status(500).json({ error: "Failed to delete trip" });
     }
 }
 

@@ -5,9 +5,13 @@ import {
     getSchedulesForTripAndMonth,
 } from "../controllers/schedules.js";
 import {
+    createTrip,
+    deleteTrip,
     getAllTrips,
     getTripById,
+    updateTrip,
 } from "../controllers/trips.js";
+import { requireApiRole } from "../middleware/auth.js";
 
 const router = Router();
 
@@ -346,6 +350,45 @@ router.get("/trips", getAllTrips);
 
 /**
  * @swagger
+ * /api/trips:
+ *   post:
+ *     tags:
+ *       - Trips
+ *     summary: Create a trip
+ *     security:
+ *       - cookieAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             $ref: '#/components/schemas/Trip'
+ *     responses:
+ *       201:
+ *         description: Trip created successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/Trip'
+ *       400:
+ *         description: Invalid trip data
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/TripError'
+ *       401:
+ *         description: Authentication required
+ *       403:
+ *         description: Administrator role required
+ *       409:
+ *         description: A trip with the submitted id already exists
+ *       500:
+ *         description: Failed to create trip
+ */
+router.post("/trips", requireApiRole("admin"), createTrip);
+
+/**
+ * @swagger
  * /api/trips/{id}:
  *   get:
  *     tags:
@@ -379,6 +422,75 @@ router.get("/trips", getAllTrips);
  *               $ref: '#/components/schemas/TripError'
  */
 router.get("/trips/:id", getTripById);
+
+/**
+ * @swagger
+ * /api/trips/{id}:
+ *   put:
+ *     tags:
+ *       - Trips
+ *     summary: Update a trip
+ *     security:
+ *       - cookieAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *     responses:
+ *       200:
+ *         description: Trip updated successfully
+ *       400:
+ *         description: Invalid trip data
+ *       401:
+ *         description: Authentication required
+ *       403:
+ *         description: Administrator role required
+ *       404:
+ *         description: Trip not found
+ *       500:
+ *         description: Failed to update trip
+ *   delete:
+ *     tags:
+ *       - Trips
+ *     summary: Delete a trip
+ *     security:
+ *       - cookieAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Trip deleted successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 message:
+ *                   type: string
+ *                   example: Trip deleted successfully
+ *       401:
+ *         description: Authentication required
+ *       403:
+ *         description: Administrator role required
+ *       404:
+ *         description: Trip not found
+ *       500:
+ *         description: Failed to delete trip
+ */
+router.put("/trips/:id", requireApiRole("admin"), updateTrip);
+router.delete("/trips/:id", requireApiRole("admin"), deleteTrip);
 
 /**
  * @swagger

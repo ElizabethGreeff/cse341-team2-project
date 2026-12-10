@@ -11,6 +11,37 @@ export async function getTripById(id) {
     return trip.findOne({ id }).select("-_id -__v").lean();
 }
 
+export async function createTrip(tripData) {
+    const existing = await trip.findOne({ id: tripData.id }).lean();
+    if (existing) {
+        const duplicateError = new Error("Trip already exists");
+        duplicateError.code = 11000;
+        throw duplicateError;
+    }
+
+    const created = await trip.create(tripData);
+    const publicTrip = created.toObject();
+    delete publicTrip._id;
+    delete publicTrip.__v;
+    return publicTrip;
+}
+
+export async function updateTrip(id, tripData) {
+    return trip.findOneAndUpdate(
+        { id },
+        { $set: tripData },
+        {
+            returnDocument: "after",
+            runValidators: true,
+            context: "query",
+        }
+    ).select("-_id -__v").lean();
+}
+
+export async function deleteTrip(id) {
+    return trip.findOneAndDelete({ id }).lean();
+}
+
 export async function getTripFilterOptions() {
     const [regions, seasons] = await Promise.all([
         trip.distinct("region"),
